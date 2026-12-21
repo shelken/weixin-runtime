@@ -41,5 +41,12 @@ if [ "${wayland}" != "true" ] && [ "${wayland}" != "1" ]; then
   fi
 fi
 
+extra_args=()
+if [ -n "${SELKIES_EXTRA_ARGS:-}" ]; then
+  # shellcheck disable=SC2206
+  extra_args=(${SELKIES_EXTRA_ARGS})
+fi
+
 # Bind to loopback only; weixin-gateway handles external HTTP/HTTPS, Basic Auth, /mcp, and /skill.
-exec "${selkies}" --addr=127.0.0.1 --port="${SELKIES_INTERNAL_PORT:-18080}" --https-port=0 --enable-basic-auth=false "$@"
+# Selkies reads SELKIES_FRAMERATE, SELKIES_VIDEO_BITRATE, SELKIES_MANUAL_WIDTH/HEIGHT, etc. directly from env.
+exec "${selkies}" --addr=127.0.0.1 --port="${SELKIES_INTERNAL_PORT:-18080}" --https-port=0 --enable-basic-auth=false "${extra_args[@]}" "$@"

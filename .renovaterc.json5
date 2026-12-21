@@ -1,0 +1,17 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: [
+    "config:recommended",
+    "docker:enableMajor",
+    "helpers:pinGitHubActionDigests",
+    ":dependencyDashboard",
+    ":semanticCommits",
+    ":timezone(Asia/Shanghai)",
+  ],
+  rebaseWhen: "conflicted",
+  dependencyDashboard: {
+    enabled: true,
+    title: "Renovate Dashboard 🤖",
+  },
+  enabledManagers: ["dockerfile", "github-actions", "cargo"],
+}

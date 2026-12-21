@@ -95,6 +95,7 @@ if (( EUID == 0 )); then
         fi
     done
     session=(setpriv --reuid="$uid" --regid="$gid" --groups="${session_groups// /,}")
+    # Never run recursive chown/chmod on /config or /config/xwechat_files (large WeChat file trees stall restarts).
     if ! "${session[@]}" sh -c 'test -w /config && test -x /config'; then
         read -r previous_owner previous_mode < <(stat -c '%u:%g %a' /config)
         mount_gid=$gid
@@ -103,22 +104,48 @@ if (( EUID == 0 )); then
         trap 'chown "$previous_owner" /config && chmod "$previous_mode" /config' EXIT
         if [[ $(stat -c %a /config) != "$previous_mode" ]]; then chmod "$previous_mode" /config; fi
     fi
-    # Also ensure the shared transfer subdirectory is writable if bind-mounted separately.
+    # Also ensure the shared transfer subdirectory is writable if bind-mounted separately (non-recursive).
     if [[ -d "$SELKIES_FILE_MANAGER_PATH" ]] && ! "${session[@]}" test -w "$SELKIES_FILE_MANAGER_PATH"; then
         chown "$uid:$gid" "$SELKIES_FILE_MANAGER_PATH" 2>/dev/null || true
     fi
-elif [[ $EUID != "$uid" || $(id -g) != "$gid" || $image_uid != "$uid" ]]; then
-    fail "Compose user: overrides account setup. Remove user: and set PUID/PGID to the original container's IDs."
+elif [[ $EUID != "$uid" || $(id -g) != "$gid" ]]; then
+    # Non-root containers (e.g. Kubernetes securityContext.runAsNonRoot) cannot switch UID/GID via setpriv;
+    # keep running as the process's actual UID/GID and rely on the permission checks below.
+    echo "weixin-runtime: running as non-root $(id -u):$(id -g); ignoring PUID/PGID (${uid}:${gid}) and verifying directory permissions directly." >&2
 fi
 
-# Check the shared directories the session uses.
-"${session[@]}" /bin/bash -eu <<'CHECK'
-for path in /config /config/xwechat_files /config/.xwechat /config/.config /config/.local /config/.config/openbox /config/.wx-cli; do
+# Check the shared directories the session uses (also verifies non-root access without recursive chown).
+token_dir=""
+if [[ -z $explicit_token && -z $explicit_token_file ]]; then
+    token_dir=$(dirname "${TOKEN_FILE:-/config/token}")
+fi
+"${session[@]}" /bin/bash -eu -s -- "$SELKIES_FILE_MANAGER_PATH" "$token_dir" <<'CHECK'
+files_dir="$1"
+token_dir="$2"
+
+if [[ ! -d /config || ! -r /config || ! -w /config || ! -x /config ]]; then
+    echo "weixin-runtime: $(id -u):$(id -g) cannot use /config. Check PUID/PGID, securityContext, or volume permissions." >&2
+    exit 1
+fi
+
+for path in /config/xwechat_files /config/.xwechat /config/.config /config/.local /config/.config/openbox /config/.wx-cli; do
     if [[ -e $path || -L $path ]]; then
         if [[ ! -d $path || ! -r $path || ! -w $path || ! -x $path ]]; then
             echo "weixin-runtime: $(id -u):$(id -g) cannot use $path. Check PUID/PGID or host volume permissions." >&2
             exit 1
         fi
+    fi
+done
+
+for target in "$files_dir" "$token_dir"; do
+    [[ -n $target ]] || continue
+    probe="$target"
+    while [[ ! -e $probe && ! -L $probe && $probe != "/" ]]; do
+        probe=$(dirname "$probe")
+    done
+    if [[ ! -d $probe || ! -r $probe || ! -w $probe || ! -x $probe ]]; then
+        echo "weixin-runtime: $(id -u):$(id -g) cannot access $target (checked $probe). Check volume permissions." >&2
+        exit 1
     fi
 done
 CHECK
