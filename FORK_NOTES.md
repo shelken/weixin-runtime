@@ -36,6 +36,13 @@
    - `.github/workflows/docker.yml` 中的 Action commit SHA 固定
 4. 合并后运行 `cargo test --manifest-path gateway/Cargo.toml` 与 `cargo test --manifest-path wx-cli/Cargo.toml` 确认测试通过，再提 PR 合入 `main`。
 
+## 已知局限（暂保留上游现状）
+
+- **`s6-svscan` 与可写根文件系统**：上游 `selkies/base` 使用 `s6-svscan` 监管桌面与网关多进程，运行期需写入 `/etc/service/*/down` 与 `supervise`，因此 K8s 部署需设 `readOnlyRootFilesystem: false`。为便于对齐上游，暂不拆分多进程容器。
+- **非 `1000` UID 运行限制**：上游基础镜像 `/etc/service` 属主为 `ubuntu`（UID `1000`）；若以其他非 root UID 启动，需额外确保 `/etc/service` 可写。
+- **`SELKIES_EXTRA_ARGS` 拆分边界**：`root/etc/selkies-entrypoint.sh` 未使用 `eval`，但按 shell 默认分词展开；参数值含空格、引号或通配符时可能被拆分。
+- **其他功能限制**：暂不拆分 `READ_TOKEN`/`ADMIN_TOKEN`、健康检查未细分微信登录态、保留 QQ/`pcmanfm`/自签 TLS、无新消息主动推送、V2 `.dat` 图片解密与冷分片依赖上游。
+
 ## 维护约定
 
 - 不要修改上游未涉及的目录（如 `wx-cli/`、`skills/`、`csrc/`），最大化降低合并冲突。
