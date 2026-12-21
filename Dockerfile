@@ -20,7 +20,7 @@ RUN cargo build --release --manifest-path gateway/Cargo.toml
 
 # Build tiny LD_PRELOAD helper for same-UID /proc/<pid>/mem scanning under Yama ptrace_scope=1
 COPY csrc/ptracer_any.c ./csrc/ptracer_any.c
-RUN gcc -shared -fPIC -O2 csrc/ptracer_any.c -o /tmp/libptracer_any.so
+RUN gcc -shared -fPIC -O2 csrc/ptracer_any.c -o /tmp/libptracer_any.so -ldl
 
 # Stage 2: Unified WeChat Selkies + wx CLI + MCP runtime
 FROM ghcr.io/selkies-project/selkies/base:main-ubuntu26.04@sha256:25c3b941fe56b6f689c83c7e26334affa742e68ae2e3b9a0a34437d8048b9867

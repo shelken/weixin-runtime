@@ -10,6 +10,7 @@
 | `Dockerfile`<br>`root/etc/selkies-entrypoint.sh` | 钉死基础镜像版本与 SHA256 digest；更新 OCI source/documentation label 指向本 fork；显式暴露 Selkies 分辨率/帧率/码率环境变量并支持 `SELKIES_EXTRA_ARGS` 透传；给 `COPY root/ /` 与 `autostart` 补 `--chown=1000:1000` 并将 `chown` 范围扩大至 `/etc/service`（恢复上游 `selkies/base` rootless 目录属主） | `DISPLAY_SIZEW`（默认 `1920`）、`DISPLAY_SIZEH`（默认 `1080`）、`SELKIES_FRAMERATE`（默认空，沿用 Selkies 内置 `60`）、`SELKIES_VIDEO_BITRATE`（默认空，沿用 Selkies 内置 `8000` kbps）、`SELKIES_EXTRA_ARGS` |
 | `root/wechat-container-start` | 放宽非 root 启动校验：当以非 root（`EUID != 0`）运行时不再因 `image_uid != uid` 直接退出，改为验证实际目录读写权限后放行；明确禁止对 `/config` 与 `/config/xwechat_files` 做任何递归 `chown`/`chmod`；保持 root + `PUID`/`PGID` 上游 Compose 路径兼容 | Kubernetes `securityContext.runAsNonRoot: true` |
 | `.github/workflows/docker.yml`<br>`.renovaterc.json5` | 将所有 GitHub Actions 固定到 commit SHA 并引入 Renovate 管理 `dockerfile`、`github-actions`、`cargo` 依赖升级 | `.renovaterc.json5` |
+| `csrc/ptracer_any.c`<br>`Dockerfile` | 拦截 `prctl()`，阻止 `libcrashpad_client.so` 将 `PR_SET_PTRACER` 覆盖为 `crashpad_handler` PID 或清零 `PR_SET_DUMPABLE`（编译补 `-ldl`），确保无 `CAP_SYS_PTRACE` 下 `wx init` 可读 `/proc/<pid>/mem` | 默认启用（`LD_PRELOAD`） |
 
 ### 低带宽 / 远程节点推荐参数（如 `vps-oc-arm`）
 
