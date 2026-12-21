@@ -156,8 +156,8 @@ RUN mkdir -p /etc/xdg/openbox /config /etc/weixin-runtime && \
     usermod -d /config ubuntu && \
     rm -rf /var/lib/apt/lists/*
 
-COPY root/ /
-COPY root/defaults/autostart /etc/xdg/openbox/autostart
+COPY --chown=1000:1000 root/ /
+COPY --chown=1000:1000 root/defaults/autostart /etc/xdg/openbox/autostart
 RUN chmod +x /wechat-container-start \
              /etc/selkies-entrypoint.sh \
              /etc/service/weixin-gateway/run \
@@ -167,7 +167,7 @@ RUN chmod +x /wechat-container-start \
              /scripts/wechat/*.sh \
              /scripts/wechat/*.py \
              /scripts/qq/*.sh && \
-    chown -R ubuntu:ubuntu /etc/service/weixin-gateway
+    chown -R ubuntu:ubuntu /etc/service
 
 WORKDIR /config
 EXPOSE 3000 3001
