@@ -1,5 +1,5 @@
 # Stage 1: Build wx CLI, weixin-gateway (HTTP/HTTPS proxy + MCP + /skill), and libptracer_any.so
-FROM rust:1-bookworm AS builder
+FROM rust:1.100.1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential cmake perl pkg-config && \
@@ -23,7 +23,7 @@ COPY csrc/ptracer_any.c ./csrc/ptracer_any.c
 RUN gcc -shared -fPIC -O2 csrc/ptracer_any.c -o /tmp/libptracer_any.so
 
 # Stage 2: Unified WeChat Selkies + wx CLI + MCP runtime
-FROM ghcr.io/selkies-project/selkies/base:main-ubuntu26.04
+FROM ghcr.io/selkies-project/selkies/base:main-ubuntu26.04@sha256:25c3b941fe56b6f689c83c7e26334affa742e68ae2e3b9a0a34437d8048b9867
 
 USER 0
 SHELL ["/bin/sh", "-c"]
@@ -31,8 +31,8 @@ WORKDIR /tmp
 
 LABEL org.opencontainers.image.title="WeChat Runtime"
 LABEL org.opencontainers.image.description="Unified WeChat Linux desktop (Selkies WebRTC + Pelorus) and local history CLI/MCP (wx-cli) in a single container"
-LABEL org.opencontainers.image.source="https://github.com/ninehills/weixin-runtime"
-LABEL org.opencontainers.image.documentation="https://github.com/ninehills/weixin-runtime#readme"
+LABEL org.opencontainers.image.source="https://github.com/shelken/weixin-runtime"
+LABEL org.opencontainers.image.documentation="https://github.com/shelken/weixin-runtime#readme"
 LABEL org.opencontainers.image.licenses="MIT"
 
 ARG TARGETPLATFORM
@@ -142,6 +142,12 @@ ENV HOME=/config \
     FILE_MANAGER_PATH="/config/files" \
     TOKEN_FILE="/config/token" \
     QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 \
+    GATEWAY_DISABLE_BASIC_AUTH="false" \
+    DISPLAY_SIZEW="1920" \
+    DISPLAY_SIZEH="1080" \
+    SELKIES_FRAMERATE="" \
+    SELKIES_VIDEO_BITRATE="" \
+    SELKIES_EXTRA_ARGS="" \
     SELKIES_UI_ICON=/usr/share/icons/hicolor/512x512/apps/wechat.png \
     SKILL_FILE=/etc/weixin-runtime/SKILL.md
 

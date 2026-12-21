@@ -15,6 +15,7 @@ pub struct GatewayConfig {
     pub files_dir: PathBuf,
     pub tls_cert: Option<PathBuf>,
     pub tls_key: Option<PathBuf>,
+    pub disable_basic_auth: bool,
 }
 
 impl GatewayConfig {
@@ -91,6 +92,8 @@ impl GatewayConfig {
             })
             .map(PathBuf::from);
 
+        let disable_basic_auth = parse_bool_env("GATEWAY_DISABLE_BASIC_AUTH", false)?;
+
         Ok(Self {
             token,
             bind_addr,
@@ -103,6 +106,7 @@ impl GatewayConfig {
             files_dir,
             tls_cert,
             tls_key,
+            disable_basic_auth,
         })
     }
 
@@ -117,6 +121,28 @@ pub fn normalize_subfolder(raw: &str) -> String {
         String::new()
     } else {
         format!("/{trimmed}")
+    }
+}
+
+fn parse_bool_env(key: &str, default: bool) -> Result<bool> {
+    match env::var(key) {
+        Ok(val) => parse_bool_str(key, &val, default),
+        Err(env::VarError::NotPresent) => Ok(default),
+        Err(err) => Err(err).with_context(|| format!("Failed to read {key}")),
+    }
+}
+
+fn parse_bool_str(key: &str, raw: &str, default: bool) -> Result<bool> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(default);
+    }
+    if trimmed.eq_ignore_ascii_case("true") || trimmed == "1" {
+        Ok(true)
+    } else if trimmed.eq_ignore_ascii_case("false") || trimmed == "0" {
+        Ok(false)
+    } else {
+        bail!("Invalid boolean in {key}={trimmed:?} (expected true/false/1/0)")
     }
 }
 
@@ -190,5 +216,17 @@ mod tests {
         assert_eq!(normalize_subfolder("wechat"), "/wechat");
         assert_eq!(normalize_subfolder("/wechat/"), "/wechat");
         assert_eq!(normalize_subfolder("a/b/"), "/a/b");
+    }
+
+    #[test]
+    fn parse_bool_str_handles_valid_and_invalid_values() {
+        assert!(parse_bool_str("GATEWAY_DISABLE_BASIC_AUTH", "true", false).unwrap());
+        assert!(parse_bool_str("GATEWAY_DISABLE_BASIC_AUTH", "TRUE", false).unwrap());
+        assert!(parse_bool_str("GATEWAY_DISABLE_BASIC_AUTH", " 1 ", false).unwrap());
+        assert!(!parse_bool_str("GATEWAY_DISABLE_BASIC_AUTH", "false", true).unwrap());
+        assert!(!parse_bool_str("GATEWAY_DISABLE_BASIC_AUTH", "0", true).unwrap());
+        assert!(!parse_bool_str("GATEWAY_DISABLE_BASIC_AUTH", "", false).unwrap());
+        assert!(parse_bool_str("GATEWAY_DISABLE_BASIC_AUTH", "   ", true).unwrap());
+        assert!(parse_bool_str("GATEWAY_DISABLE_BASIC_AUTH", "yes", false).is_err());
     }
 }

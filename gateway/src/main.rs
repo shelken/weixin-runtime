@@ -53,12 +53,17 @@ async fn main() -> Result<()> {
         .await
         .with_context(|| format!("Failed to bind HTTP listener on {http_addr}"))?;
     eprintln!(
-        "[gateway] HTTP listening on {http_addr} -> upstream {} (subfolder='{}')",
+        "[gateway] HTTP listening on {http_addr} -> upstream {} (subfolder='{}', web_basic_auth={})",
         cfg.upstream_addr,
         if cfg.subfolder.is_empty() {
             "/"
         } else {
             &cfg.subfolder
+        },
+        if cfg.disable_basic_auth {
+            "disabled"
+        } else {
+            "enabled"
         }
     );
 
@@ -253,7 +258,10 @@ async fn route_request(
 
     // 3. All other routes (Selkies Web UI, WebSockets, /pelorus/, /api/pelorus/*):
     //    HTTP Basic Auth where ANY username is accepted and password == TOKEN.
-    if !auth::check_basic_auth_any_user(req.headers(), &state.config.token) {
+    //    Can be bypassed via GATEWAY_DISABLE_BASIC_AUTH when fronted by an external auth proxy (e.g. Authelia).
+    if !state.config.disable_basic_auth
+        && !auth::check_basic_auth_any_user(req.headers(), &state.config.token)
+    {
         return Response::builder()
             .status(StatusCode::UNAUTHORIZED)
             .header(
@@ -349,6 +357,15 @@ mod tests {
         upstream_addr: SocketAddr,
         files_dir: std::path::PathBuf,
     ) -> SocketAddr {
+        spawn_test_gateway_with_options(token, upstream_addr, files_dir, false).await
+    }
+
+    async fn spawn_test_gateway_with_options(
+        token: &str,
+        upstream_addr: SocketAddr,
+        files_dir: std::path::PathBuf,
+        disable_basic_auth: bool,
+    ) -> SocketAddr {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let cfg = GatewayConfig {
@@ -363,6 +380,7 @@ mod tests {
             files_dir,
             tls_cert: None,
             tls_key: None,
+            disable_basic_auth,
         };
         let pelorus = PelorusClient::new(cfg.upstream_base_url()).unwrap();
         let wx = WxRunner::new(cfg.wx_bin.clone());
@@ -664,6 +682,68 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("\"app_id\": \"wechat\""));
+
+        let _ = std::fs::remove_dir_all(&tmp_files_dir);
+    }
+
+    #[tokio::test]
+    async fn disable_basic_auth_skips_web_auth_without_affecting_mcp_or_skill() {
+        let token = "test-secret-token-disable-basic";
+        let upstream = spawn_mock_upstream().await;
+        let tmp_files_dir =
+            std::env::temp_dir().join(format!("weixin-gw-test-nobasic-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp_files_dir).unwrap();
+        let gw = spawn_test_gateway_with_options(token, upstream, tmp_files_dir.clone(), true).await;
+        let client = reqwest::Client::new();
+        let base = format!("http://{gw}");
+
+        // Web UI & Pelorus routes bypass Basic Auth when GATEWAY_DISABLE_BASIC_AUTH=true
+        let web_resp = client.get(format!("{base}/index.html")).send().await.unwrap();
+        assert_eq!(web_resp.status(), 200);
+        let web_body: Value = web_resp.json().await.unwrap();
+        assert_eq!(web_body["path"], "/index.html");
+
+        let pelorus_resp = client
+            .get(format!("{base}/api/pelorus/desktop"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(pelorus_resp.status(), 200);
+
+        // /skill remains public and never leaks token
+        let skill_resp = client.get(format!("{base}/skill")).send().await.unwrap();
+        assert_eq!(skill_resp.status(), 200);
+        assert!(!skill_resp.text().await.unwrap().contains(token));
+
+        // /mcp MUST still require Bearer auth
+        let mcp_unauth = client
+            .post(format!("{base}/mcp"))
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":"ping"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(mcp_unauth.status(), 401);
+
+        let mcp_basic = client
+            .post(format!("{base}/mcp"))
+            .header(
+                "Authorization",
+                format!("Basic {}", BASE64.encode(format!("user:{token}"))),
+            )
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":"ping"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(mcp_basic.status(), 401);
+
+        let mcp_bearer = client
+            .post(format!("{base}/mcp"))
+            .header("Authorization", format!("Bearer {token}"))
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":"ping"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(mcp_bearer.status(), 200);
 
         let _ = std::fs::remove_dir_all(&tmp_files_dir);
     }
